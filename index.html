@@ -1,0 +1,1333 @@
+<!DOCTYPE html>
+<html lang="zh-TW" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>宿舍倒垃圾輪值看板 | 智能定時提醒機</title>
+    <!-- 引入 Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- 引入 Google Fonts Noto Sans TC & JetBrains Mono -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700;800&family=Noto+Sans+TC:wght@400;500;700;900&display=swap" rel="stylesheet">
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['"Noto Sans TC"', 'sans-serif'],
+                        mono: ['"JetBrains Mono"', 'monospace'],
+                    },
+                    animation: {
+                        'alert-bg': 'alertFlash 1.2s infinite alternate',
+                    },
+                    keyframes: {
+                        alertFlash: {
+                            '0%': { backgroundColor: 'rgba(220, 38, 38, 0.94)' },
+                            '100%': { backgroundColor: 'rgba(127, 29, 29, 0.98)' },
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        body {
+            -webkit-tap-highlight-color: transparent;
+            font-family: 'Noto Sans TC', sans-serif;
+        }
+        .tabular-nums {
+            font-variant-numeric: tabular-nums;
+        }
+        /* 手機橫向或全螢幕掛機時的超緊湊單屏模式 */
+        @media (max-height: 520px) {
+            .compact-hide { display: none !important; }
+            .compact-py { padding-top: 0.45rem !important; padding-bottom: 0.45rem !important; }
+            .compact-clock { font-size: 2.35rem !important; line-height: 1 !important; margin: 0.15rem 0 !important; }
+        }
+    </style>
+</head>
+<body class="bg-slate-100 text-slate-900 dark:bg-slate-950 dark:text-slate-100 min-h-screen transition-colors duration-300 selection:bg-amber-500 selection:text-white flex flex-col">
+
+    <!-- 頂部導覽列 (精簡高密度設計) -->
+    <header class="sticky top-0 z-30 bg-white/90 dark:bg-slate-900/90 backdrop-blur-md border-b border-slate-200 dark:border-slate-800 px-3 py-2">
+        <div class="max-w-6xl mx-auto flex items-center justify-between gap-1.5">
+            <div class="flex items-center gap-2 min-w-0">
+                <div class="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-gradient-to-br from-amber-500 to-orange-600 flex items-center justify-center text-white text-base sm:text-lg shadow-md shadow-amber-500/20 shrink-0">
+                    🗑️
+                </div>
+                <div class="truncate">
+                    <h1 class="font-black text-sm sm:text-base leading-tight tracking-tight truncate">宿舍倒垃圾輪值</h1>
+                    <p id="header-days-subtitle" class="text-[11px] text-slate-500 dark:text-slate-400 truncate">每週一、三、四</p>
+                </div>
+            </div>
+
+            <div class="flex items-center gap-1.5 shrink-0">
+                <!-- 手機全螢幕按鈕 (Android Chrome 專用 Fullscreen API) -->
+                <button id="btn-fullscreen" onclick="toggleFullScreen()" class="flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-bold bg-sky-500/15 text-sky-600 dark:text-sky-400 border border-sky-500/30 hover:bg-sky-500/25 transition active:scale-95" title="進入/退出手機全螢幕">
+                    <svg id="icon-fs-enter" class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" d="M4 8V4m0 0h4M4 4l5 5m11-1V4m0 0h-4m4 0l-5 5M4 16v4m0 0h4m-4 0l5-5m11 5l-5-5m5 5v-4m0 4h-4"/></svg>
+                    <svg id="icon-fs-exit" class="w-3.5 h-3.5 hidden" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" d="M9 9V4H4m0 0l5 5M15 9h5V4m0 0l-5 5M9 15v5H4m0 0l5-5m6 5h5v-5m0 0l-5 5"/></svg>
+                    <span id="fs-text">全螢幕</span>
+                </button>
+
+                <!-- 掛機防休眠模式按鈕 -->
+                <button id="btn-kiosk" onclick="toggleKioskMode()" class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-bold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30 hover:bg-emerald-500/20 transition active:scale-95">
+                    <span id="kiosk-dot" class="w-2 h-2 rounded-full bg-slate-400"></span>
+                    <span id="kiosk-text">掛機</span>
+                </button>
+
+                <!-- 測試提醒按鈕 -->
+                <button onclick="triggerAlarm(true)" class="p-1.5 sm:px-2.5 sm:py-1.5 rounded-xl text-xs font-bold bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/30 hover:bg-amber-500/25 transition active:scale-95" title="測試音效與全螢幕提醒">
+                    🔔<span class="hidden md:inline ml-1">測試</span>
+                </button>
+
+                <!-- 深淺色切換 -->
+                <button onclick="toggleTheme()" class="p-1.5 rounded-xl bg-slate-200/70 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-300 dark:hover:bg-slate-700 transition active:scale-95" title="切換深色/淺色模式">
+                    <svg id="icon-sun" class="w-4 h-4 hidden dark:block" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z"/></svg>
+                    <svg id="icon-moon" class="w-4 h-4 block dark:hidden" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z"/></svg>
+                </button>
+
+                <!-- 設定按鈕 -->
+                <button onclick="openSettingsModal()" class="p-1.5 sm:px-2.5 sm:py-1.5 rounded-xl text-xs font-bold bg-indigo-600 text-white hover:bg-indigo-500 shadow-sm transition active:scale-95 flex items-center gap-1">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
+                    <span class="hidden sm:inline">設定</span>
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- 主內容區：單屏一覽緊湊排版 (手機直式/橫式全螢幕皆可免捲動看清核心) -->
+    <main class="max-w-6xl w-full mx-auto px-3 py-2.5 sm:py-4 space-y-2.5 sm:space-y-4 flex-1 flex flex-col justify-between">
+
+        <!-- 第一區：即時大時鐘 + 值日生雙人超大字卡 -->
+        <section class="grid grid-cols-1 md:grid-cols-12 gap-2.5 sm:gap-3.5">
+            <!-- 左側：大型電子時鐘與鬧鐘設定 -->
+            <div class="md:col-span-5 bg-white dark:bg-slate-900 rounded-2xl sm:rounded-3xl p-3.5 sm:p-5 compact-py border border-slate-200 dark:border-slate-800 shadow-sm flex flex-col justify-between">
+                <div class="flex items-center justify-between">
+                    <span id="clock-date" class="text-xs sm:text-sm font-bold text-amber-600 dark:text-amber-400">載入日期中...</span>
+                    <span id="kiosk-badge" class="hidden text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-400 font-bold">常亮中</span>
+                </div>
+
+                <!-- 超大即時時間 -->
+                <div id="clock-time" class="font-mono text-4xl sm:text-5xl lg:text-6xl compact-clock font-extrabold tracking-tight tabular-nums text-slate-900 dark:text-white my-1.5 sm:my-2">
+                    00:00:00
+                </div>
+
+                <!-- 動態提醒時間設定條 -->
+                <div class="pt-2.5 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2">
+                    <div class="flex items-center gap-2 min-w-0">
+                        <span class="text-lg sm:text-xl shrink-0">⏰</span>
+                        <div class="min-w-0">
+                            <label for="alarm-time-input" class="block text-[11px] text-slate-500 dark:text-slate-400 font-bold truncate">提醒時間 (點擊可改)</label>
+                            <span id="alarm-countdown" class="block text-[11px] font-bold text-emerald-600 dark:text-emerald-400 truncate">計算倒數中...</span>
+                        </div>
+                    </div>
+                    <input type="time" id="alarm-time-input" value="21:15" onchange="updateAlarmTime(this.value)"
+                        class="font-mono text-base sm:text-lg font-extrabold px-2.5 py-1 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-amber-500 cursor-pointer shrink-0">
+                </div>
+            </div>
+
+            <!-- 右側：值日生超大字卡 (顯示今日狀態 + 下一組接棒者) -->
+            <div class="md:col-span-7 bg-white dark:bg-slate-900 rounded-2xl sm:rounded-3xl p-3.5 sm:p-5 compact-py border border-slate-200 dark:border-slate-800 shadow-sm flex flex-col justify-between relative overflow-hidden">
+                <div class="flex items-center justify-between mb-2">
+                    <div class="flex items-center gap-1.5">
+                        <span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-500/15 text-amber-600 dark:text-amber-400">值日生看板</span>
+                        <span id="hero-status-badge" class="px-2.5 py-0.5 rounded-full text-[11px] font-bold">檢查中</span>
+                    </div>
+                    <button id="btn-hero-edit" onclick="openEditModal(heroTargetDateStr)" class="text-[11px] font-bold px-2.5 py-1 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 transition">
+                        ✏️ 換人 / 打卡
+                    </button>
+                </div>
+
+                <!-- 超大字卡主顯示區 -->
+                <div id="hero-duty-container" class="my-auto">
+                    <!-- 由 JS 動態渲染 -->
+                </div>
+            </div>
+        </section>
+
+        <!-- 第二區：本週倒垃圾重點日橫向一覽 (直接聚焦本週要倒的日期，手機一屏完美塞下！) -->
+        <section class="bg-white dark:bg-slate-900 rounded-2xl sm:rounded-3xl p-3.5 sm:p-5 compact-py border border-slate-200 dark:border-slate-800 shadow-sm">
+            <div class="flex items-center justify-between gap-2 mb-2.5">
+                <div class="flex items-center gap-2">
+                    <h2 class="text-sm sm:text-base font-black">📅 本週倒垃圾班表</h2>
+                    <span id="current-week-range" class="text-[11px] font-mono text-slate-500 dark:text-slate-400"></span>
+                </div>
+                <span class="text-[11px] text-slate-400 dark:text-slate-500">點擊卡片可換人或打卡</span>
+            </div>
+
+            <!-- 本週倒垃圾日橫向卡片列 (手機並排 3 欄，一目了然) -->
+            <div id="this-week-grid" class="grid grid-cols-3 gap-2 sm:gap-3">
+                <!-- 由 JS 動態生成 -->
+            </div>
+        </section>
+
+        <!-- 第三區：未來 4 週輪值總覽 (緊湊膠囊標籤排列，手機直立也能整頁塞下) -->
+        <section class="bg-white dark:bg-slate-900 rounded-2xl sm:rounded-3xl p-3.5 sm:p-5 compact-py border border-slate-200 dark:border-slate-800 shadow-sm">
+            <div class="flex items-center justify-between gap-2 mb-2">
+                <h2 class="text-sm sm:text-base font-black">🗓️ 未來 4 週輪值預覽</h2>
+                <span class="text-[11px] text-slate-400 dark:text-slate-500">雙人自動循環</span>
+            </div>
+
+            <div id="future-weeks-container" class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <!-- 由 JS 動態生成 -->
+            </div>
+        </section>
+
+    </main>
+
+    <!-- 頁尾說明 (橫向超窄螢幕時自動隱藏以節省高度) -->
+    <footer class="compact-hide max-w-6xl mx-auto px-3 py-2 text-center text-[11px] text-slate-400 dark:text-slate-600">
+        點擊右上角「全螢幕」與「掛機」即可讓手機 Chrome 隱藏網址列並保持常亮
+    </footer>
+
+    <!-- ========================================== -->
+    <!-- 全螢幕提醒遮罩 (時間到達時觸發) -->
+    <!-- ========================================== -->
+    <div id="alarm-overlay" class="fixed inset-0 z-50 hidden flex-col items-center justify-center p-6 text-white animate-alert-bg backdrop-blur-lg">
+        <div class="max-w-lg w-full bg-slate-950/85 border-2 border-red-400/60 rounded-3xl p-8 text-center shadow-2xl space-y-6">
+            <div class="inline-flex items-center justify-center w-20 h-20 rounded-full bg-red-500/20 text-red-400 text-5xl animate-bounce">
+                🚨
+            </div>
+            <div>
+                <div id="alarm-overlay-time" class="font-mono text-4xl font-extrabold text-red-300 mb-1">21:15</div>
+                <h2 class="text-3xl sm:text-4xl font-black tracking-wide">倒垃圾時間到了！</h2>
+                <p id="alarm-overlay-subtitle" class="text-red-200 mt-2 text-base">請今日值日生立即將宿舍垃圾拿去倒</p>
+            </div>
+
+            <!-- 今日負責人超大卡片 -->
+            <div id="alarm-overlay-person" class="p-6 rounded-2xl bg-amber-500/20 border-2 border-amber-400/50">
+                <!-- 動態填入 -->
+            </div>
+
+            <div class="space-y-3 pt-2">
+                <button onclick="completeAndDismissAlarm()" class="w-full py-4 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-xl shadow-xl active:scale-95 transition cursor-pointer">
+                    ✅ 我已經去倒了（完成打卡）
+                </button>
+                <button onclick="dismissAlarmOnly()" class="w-full py-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-white/80 font-bold text-sm transition cursor-pointer">
+                    暫時關閉鈴聲（稍後再倒）
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ========================================== -->
+    <!-- 動態換班 / 打卡 Modal (調整特定日期負責人) -->
+    <!-- ========================================== -->
+    <div id="edit-modal" class="fixed inset-0 z-40 hidden items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
+        <div class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl max-w-md w-full p-6 shadow-2xl space-y-5">
+            <div class="flex items-center justify-between">
+                <div>
+                    <h3 class="text-lg font-black">✏️ 調整值日生 / 打卡狀態</h3>
+                    <p id="edit-modal-date-label" class="text-xs text-amber-500 font-bold mt-0.5"></p>
+                </div>
+                <button onclick="closeEditModal()" class="p-2 rounded-xl text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800">✕</button>
+            </div>
+
+            <div class="space-y-4">
+                <div>
+                    <label class="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1.5">🗑️ 當天倒垃圾雙人組（臨時換人）</label>
+                    <div class="grid grid-cols-2 gap-2.5">
+                        <div>
+                            <span class="block text-[11px] text-slate-400 mb-1">成員 1</span>
+                            <select id="edit-select-person-1" onchange="syncPairSelects(1)" class="w-full px-3 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 font-bold text-sm focus:outline-none focus:ring-2 focus:ring-amber-500">
+                                <!-- 動態選項 -->
+                            </select>
+                        </div>
+                        <div>
+                            <span class="block text-[11px] text-slate-400 mb-1">成員 2</span>
+                            <select id="edit-select-person-2" onchange="syncPairSelects(2)" class="w-full px-3 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 font-bold text-sm focus:outline-none focus:ring-2 focus:ring-amber-500">
+                                <!-- 動態選項 -->
+                            </select>
+                        </div>
+                    </div>
+                    <p class="text-[11px] text-slate-400 mt-1.5">※ 臨時換人僅覆蓋當天，不會打亂後續週次的雙人自動輪替順序。</p>
+                </div>
+
+                <div class="p-3.5 rounded-2xl bg-slate-100 dark:bg-slate-800/70 flex items-center justify-between">
+                    <div>
+                        <div class="text-sm font-bold">✅ 倒垃圾完成狀態</div>
+                        <div class="text-xs text-slate-500 dark:text-slate-400">標記完成後，當天提醒將自動解除</div>
+                    </div>
+                    <input type="checkbox" id="edit-check-completed" class="w-6 h-6 accent-emerald-500 rounded cursor-pointer">
+                </div>
+            </div>
+
+            <div class="flex items-center justify-between pt-2 gap-2">
+                <button onclick="resetDateOverride()" class="px-3.5 py-2.5 rounded-xl text-xs font-bold text-slate-600 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 transition">
+                    恢復預設自動排班
+                </button>
+                <div class="flex gap-2">
+                    <button onclick="closeEditModal()" class="px-4 py-2.5 rounded-xl text-xs font-bold text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 transition">
+                        取消
+                    </button>
+                    <button onclick="saveDateOverride()" class="px-5 py-2.5 rounded-xl text-xs font-bold bg-amber-500 text-slate-950 hover:bg-amber-400 shadow-md shadow-amber-500/20 transition">
+                        儲存變更
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ========================================== -->
+    <!-- 系統設定 Modal (室友名單、基準日、倒垃圾日、匯出匯入) -->
+    <!-- ========================================== -->
+    <div id="settings-modal" class="fixed inset-0 z-40 hidden items-center justify-center p-4 bg-black/60 backdrop-blur-sm overflow-y-auto">
+        <div class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl max-w-lg w-full p-6 shadow-2xl space-y-5 my-8">
+            <div class="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
+                <h3 class="text-lg font-black flex items-center gap-2">⚙️ 宿舍倒垃圾設定</h3>
+                <button onclick="closeSettingsModal()" class="p-2 rounded-xl text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800">✕</button>
+            </div>
+
+            <!-- 1. 5 位成員姓名設定 -->
+            <div class="space-y-2">
+                <label class="block text-sm font-bold text-slate-700 dark:text-slate-200">👥 宿舍成員名單 (共 5 位，依輪值順序循環)</label>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2" id="member-inputs-container">
+                    <!-- JS 動態產生 5 個輸入框 -->
+                </div>
+            </div>
+
+            <!-- 2. 每週固定倒垃圾日勾選 -->
+            <div class="space-y-2">
+                <label class="block text-sm font-bold text-slate-700 dark:text-slate-200">📆 每週固定倒垃圾日</label>
+                <div class="grid grid-cols-7 gap-1.5" id="duty-days-selector">
+                    <!-- JS 動態產生 週一~週日 勾選按鈕 -->
+                </div>
+            </div>
+
+            <!-- 3. 輪值起算基準設定 -->
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 bg-slate-50 dark:bg-slate-800/50 p-3.5 rounded-2xl border border-slate-200/70 dark:border-slate-800">
+                <div>
+                    <label for="setting-anchor-date" class="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">📍 輪值起算基準日</label>
+                    <input type="date" id="setting-anchor-date" class="w-full px-3 py-2 rounded-xl bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-xs font-bold focus:outline-none focus:ring-2 focus:ring-amber-500">
+                </div>
+                <div>
+                    <label for="setting-anchor-member" class="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">👤 該基準日由誰開始輪值</label>
+                    <select id="setting-anchor-member" class="w-full px-3 py-2 rounded-xl bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-xs font-bold focus:outline-none focus:ring-2 focus:ring-amber-500">
+                        <!-- JS 動態填入 -->
+                    </select>
+                </div>
+                <p class="col-span-full text-[11px] text-slate-500">預設已設為 2026/12/09 (週三) 由「詹忠霖 & 張騰」開始雙人輪值，並將 12/07 (週一) 標記為蘇煜崴 & 彭鏮穎已完成。</p>
+            </div>
+
+            <!-- 4. 設定匯出 / 匯入 (同步給其他室友) -->
+            <div class="space-y-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+                <label class="block text-sm font-bold text-slate-700 dark:text-slate-200">🔄 設定同步 (分享給室友或掛機手機)</label>
+                <div class="flex gap-2">
+                    <button onclick="exportConfig()" class="flex-1 py-2 px-3 rounded-xl text-xs font-bold bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 transition">
+                        📋 複製設定代碼
+                    </button>
+                    <button onclick="toggleImportBox()" class="flex-1 py-2 px-3 rounded-xl text-xs font-bold bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 transition">
+                        📥 貼上設定代碼
+                    </button>
+                </div>
+                <div id="import-box" class="hidden space-y-2 pt-2">
+                    <textarea id="import-textarea" rows="3" placeholder="請在此貼上室友分享的設定代碼..." class="w-full p-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-xs font-mono"></textarea>
+                    <button onclick="importConfig()" class="w-full py-2 rounded-xl text-xs font-bold bg-emerald-600 text-white hover:bg-emerald-500">確認匯入並套用</button>
+                </div>
+            </div>
+
+            <!-- 底部按鈕 -->
+            <div class="flex items-center justify-between pt-3 border-t border-slate-100 dark:border-slate-800">
+                <button onclick="resetAllSettings()" class="text-xs text-red-500 hover:underline font-bold">重置為預設名單與排班</button>
+                <div class="flex gap-2">
+                    <button onclick="closeSettingsModal()" class="px-4 py-2.5 rounded-xl text-xs font-bold text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800">取消</button>
+                    <button onclick="saveSettings()" class="px-6 py-2.5 rounded-xl text-xs font-bold bg-indigo-600 text-white hover:bg-indigo-500 shadow-lg shadow-indigo-600/20">儲存設定</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 輕量提示 Toast -->
+    <div id="toast" class="fixed bottom-5 left-1/2 -translate-x-1/2 z-50 px-5 py-3 rounded-2xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-sm font-bold shadow-xl opacity-0 pointer-events-none transition-all duration-300 translate-y-4">
+        提示訊息
+    </div>
+
+    <!-- ========================================== -->
+    <!-- 核心邏輯 JavaScript -->
+    <!-- ========================================== -->
+    <script>
+        /**
+         * 1. 狀態與預設設定管理
+         * - 5 位室友名單：蘇煜崴(0)、彭鏮穎(1)、詹忠霖(2)、張騰(3)、湯東胤(4)
+         * - 兩人一組雙人步進 (+2 mod 5) 循環：
+         *   2026-12-07 (週一)：蘇煜崴 & 彭鏮穎 [✅ 已完成]
+         *   2026-12-09 (週三)：詹忠霖 & 張騰 (索引 2 & 3)
+         *   2026-12-10 (週四)：湯東胤 & 蘇煜崴 (索引 4 & 0)
+         *   2026-12-14 (週一)：彭鏮穎 & 詹忠霖 (索引 1 & 2)
+         *   2026-12-16 (週三)：張騰 & 湯東胤 (索引 3 & 4)
+         */
+        const STORAGE_KEY = 'dorm_trash_schedule_pair_v1';
+
+        const DEFAULT_STATE = {
+            members: ['蘇煜崴', '彭鏮穎', '詹忠霖', '張騰', '湯東胤'],
+            dutyDays: [1, 3, 4],          // 每週一(1)、三(3)、四(4)
+            anchorDate: '2026-12-09',     // 輪值起算基準日 (2026/12/09 週三)
+            anchorMemberIdx: 2,           // 基準日第一棒為 詹忠霖 (索引 2)，搭檔為 張騰 (索引 3)
+            alarmTime: '21:15',           // 預設晚上 9:15 提醒
+            overrides: {
+                '2026-12-07': {
+                    memberIndices: [0, 1],
+                    completed: true
+                }
+            },
+            theme: 'dark'
+        };
+
+        let appState = loadState();
+        let editingDateStr = null;
+        let heroTargetDateStr = null;
+        let lastTriggeredMinute = '';
+        let alarmAudioInterval = null;
+        let wakeLock = null;
+        let isKioskActive = false;
+
+        function loadState() {
+            try {
+                const raw = localStorage.getItem(STORAGE_KEY);
+                if (!raw) return JSON.parse(JSON.stringify(DEFAULT_STATE));
+                const parsed = JSON.parse(raw);
+                return {
+                    ...DEFAULT_STATE,
+                    ...parsed,
+                    members: Array.isArray(parsed.members) && parsed.members.length === 5 ? parsed.members : DEFAULT_STATE.members,
+                    dutyDays: Array.isArray(parsed.dutyDays) && parsed.dutyDays.length > 0 ? parsed.dutyDays : [1, 3, 4],
+                    overrides: parsed.overrides || {}
+                };
+            } catch (e) {
+                console.error('讀取設定失敗', e);
+                return JSON.parse(JSON.stringify(DEFAULT_STATE));
+            }
+        }
+
+        function saveState() {
+            try {
+                localStorage.setItem(STORAGE_KEY, JSON.stringify(appState));
+            } catch (e) {
+                showToast('儲存失敗，請檢查瀏覽器空間');
+            }
+        }
+
+        /**
+         * 2. 日期與純倒垃圾排班演算法
+         * 精確計算任意日期與 anchorDate 之間經過了多少個「倒垃圾日」，
+         * 確保每次倒垃圾嚴格按照 5 人名單順序 +1 輪替，且臨時換人不會打亂後續順序。
+         */
+        function parseDateStr(str) {
+            const [y, m, d] = str.split('-').map(Number);
+            return new Date(y, m - 1, d);
+        }
+
+        function formatDateStr(date) {
+            const y = date.getFullYear();
+            const m = String(date.getMonth() + 1).padStart(2, '0');
+            const d = String(date.getDate()).padStart(2, '0');
+            return `${y}-${m}-${d}`;
+        }
+
+        function getMondayOfWeek(date) {
+            const d = new Date(date.getFullYear(), date.getMonth(), date.getDate());
+            const day = d.getDay();
+            const diff = d.getDate() - day + (day === 0 ? -6 : 1);
+            return new Date(d.setDate(diff));
+        }
+
+        function addDays(date, days) {
+            const d = new Date(date.getFullYear(), date.getMonth(), date.getDate());
+            d.setDate(d.getDate() + days);
+            return d;
+        }
+
+        // 計算兩個日期之間有多少個「倒垃圾日」 (含起點，不含終點，具方向性)
+        function countDutyDaysBetween(anchorDateObj, targetDateObj) {
+            const start = new Date(anchorDateObj.getFullYear(), anchorDateObj.getMonth(), anchorDateObj.getDate());
+            const end = new Date(targetDateObj.getFullYear(), targetDateObj.getMonth(), targetDateObj.getDate());
+            if (start.getTime() === end.getTime()) return 0;
+
+            const step = end > start ? 1 : -1;
+            let count = 0;
+            let curr = new Date(start);
+
+            if (step === 1) {
+                while (curr < end) {
+                    if (appState.dutyDays.includes(curr.getDay())) {
+                        count++;
+                    }
+                    curr.setDate(curr.getDate() + 1);
+                }
+            } else {
+                while (curr > end) {
+                    curr.setDate(curr.getDate() - 1);
+                    if (appState.dutyDays.includes(curr.getDay())) {
+                        count--;
+                    }
+                }
+            }
+            return count;
+        }
+
+        // 取得指定日期的雙人倒垃圾排班資訊
+        function getDutyForDate(dateObj) {
+            const dayOfWeek = dateObj.getDay();
+            const dateStr = formatDateStr(dateObj);
+            const isDutyDay = appState.dutyDays.includes(dayOfWeek);
+
+            if (!isDutyDay) {
+                return { dateStr, dayOfWeek, isDutyDay: false };
+            }
+
+            const anchorDateObj = parseDateStr(appState.anchorDate);
+            const dutyOffset = countDutyDaysBetween(anchorDateObj, dateObj);
+            // 雙人步進：每次倒垃圾前進 2 個順位，確保 5 人每人每 5 次輪到 2 次且搭檔自動輪換
+            const autoIdx1 = (((appState.anchorMemberIdx + dutyOffset * 2) % 5) + 5) % 5;
+            const autoIdx2 = (autoIdx1 + 1) % 5;
+
+            const override = appState.overrides[dateStr] || {};
+            const hasCustomPair = Array.isArray(override.memberIndices) && override.memberIndices.length === 2;
+            const finalIndices = hasCustomPair ? override.memberIndices : [autoIdx1, autoIdx2];
+
+            const name1 = appState.members[finalIndices[0]];
+            const name2 = appState.members[finalIndices[1]];
+
+            return {
+                dateStr,
+                dayOfWeek,
+                isDutyDay: true,
+                memberIndices: finalIndices,
+                names: [name1, name2],
+                personName: `${name1} & ${name2}`,
+                isOverridden: hasCustomPair,
+                isCompleted: Boolean(override.completed)
+            };
+        }
+
+        // 尋找從指定日期起算的下一個倒垃圾日
+        function getNextDutyDate(fromDateObj, includeToday = false) {
+            let curr = new Date(fromDateObj.getFullYear(), fromDateObj.getMonth(), fromDateObj.getDate());
+            if (!includeToday) {
+                curr.setDate(curr.getDate() + 1);
+            }
+            for (let i = 0; i < 14; i++) {
+                const duty = getDutyForDate(curr);
+                if (duty.isDutyDay) return duty;
+                curr.setDate(curr.getDate() + 1);
+            }
+            return null;
+        }
+
+        /**
+         * 3. 畫面渲染引擎
+         */
+        const WEEKDAY_NAMES = ['週日', '週一', '週二', '週三', '週四', '週五', '週六'];
+        const WEEKDAY_SHORT = ['日', '一', '二', '三', '四', '五', '六'];
+
+        function renderAll() {
+            document.getElementById('alarm-time-input').value = appState.alarmTime;
+
+            // 更新頂部副標題顯示目前勾選的倒垃圾日
+            const sortedDays = [...appState.dutyDays].sort((a, b) => (a === 0 ? 7 : a) - (b === 0 ? 7 : b));
+            const dayLabels = sortedDays.map(d => WEEKDAY_SHORT[d]).join('、');
+            document.getElementById('header-days-subtitle').textContent = `固定倒垃圾日：每週${dayLabels}`;
+
+            renderHeroCard();
+            renderThisWeekGrid();
+            renderFutureWeeksList();
+        }
+
+        // 渲染值日生超大字卡 (今日 + 下一位接棒預告)
+        function renderHeroCard() {
+            const today = new Date();
+            const todayDuty = getDutyForDate(today);
+            const nextDuty = getNextDutyDate(today, false);
+
+            const badge = document.getElementById('hero-status-badge');
+            const container = document.getElementById('hero-duty-container');
+
+            // 決定右上角「臨時換人/打卡」按鈕對應的日期 (若今天是值日日則針對今天，否則針對下一個值日日)
+            heroTargetDateStr = todayDuty.isDutyDay ? todayDuty.dateStr : (nextDuty ? nextDuty.dateStr : null);
+
+            if (todayDuty.isDutyDay) {
+                if (todayDuty.isCompleted) {
+                    badge.textContent = '✅ 今日已完成倒垃圾';
+                    badge.className = 'px-3 py-1 rounded-full text-xs font-bold bg-emerald-500/15 text-emerald-600 dark:text-emerald-400';
+                } else {
+                    badge.textContent = todayDuty.isOverridden ? '🔔 今日值日 (已臨時調整)' : '🔔 今日要倒垃圾';
+                    badge.className = 'px-3 py-1 rounded-full text-xs font-bold bg-rose-500/15 text-rose-600 dark:text-rose-400';
+                }
+
+                const nextDateObj = nextDuty ? parseDateStr(nextDuty.dateStr) : null;
+
+                container.innerHTML = `
+                    <div class="grid grid-cols-12 gap-2.5 sm:gap-3 items-stretch">
+                        <!-- 今日雙人主角大字卡 -->
+                        <div class="col-span-7 sm:col-span-7 p-3 sm:p-4 rounded-2xl ${todayDuty.isCompleted ? 'bg-emerald-500/10 border-emerald-500/30' : 'bg-amber-500/10 border-amber-500/35'} border flex flex-col justify-between">
+                            <div class="flex items-center justify-between gap-1">
+                                <span class="text-[11px] sm:text-xs font-bold ${todayDuty.isCompleted ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-600 dark:text-amber-400'} truncate">
+                                    ${todayDuty.isCompleted ? '🎉 今日已完成' : '🗑️ 今日值日生'}
+                                </span>
+                                <button onclick="toggleQuickComplete('${todayDuty.dateStr}')" class="px-2 py-0.5 rounded-lg text-[11px] font-bold shrink-0 ${todayDuty.isCompleted ? 'bg-emerald-500 text-white' : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:border-emerald-500'} transition">
+                                    ${todayDuty.isCompleted ? '已完成 ✓' : '打卡'}
+                                </button>
+                            </div>
+                            <div class="flex flex-wrap items-center gap-1.5 my-2">
+                                <span class="px-2.5 py-1 rounded-xl bg-white/90 dark:bg-slate-800 text-lg sm:text-2xl font-black text-slate-900 dark:text-white tracking-tight shadow-sm">
+                                    ${escapeHtml(todayDuty.names[0])}
+                                </span>
+                                <span class="text-sm font-black text-amber-500">&</span>
+                                <span class="px-2.5 py-1 rounded-xl bg-white/90 dark:bg-slate-800 text-lg sm:text-2xl font-black text-slate-900 dark:text-white tracking-tight shadow-sm">
+                                    ${escapeHtml(todayDuty.names[1])}
+                                </span>
+                            </div>
+                            <div class="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                                ${todayDuty.isCompleted ? '感謝兩位付出！' : `今晚 ${appState.alarmTime} 準時提醒`}
+                            </div>
+                        </div>
+
+                        <!-- 下一組預告卡 -->
+                        ${nextDuty ? `
+                        <div class="col-span-5 sm:col-span-5 p-3 sm:p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/70 flex flex-col justify-between">
+                            <div class="text-[11px] font-bold text-slate-500 dark:text-slate-400">⏭️ 下一組預告</div>
+                            <div class="my-1.5 space-y-0.5">
+                                <div class="text-base sm:text-lg font-black text-slate-800 dark:text-slate-100 truncate">${escapeHtml(nextDuty.names[0])}</div>
+                                <div class="text-base sm:text-lg font-black text-slate-800 dark:text-slate-100 truncate">${escapeHtml(nextDuty.names[1])}</div>
+                            </div>
+                            <div class="text-[11px] font-bold text-indigo-500 dark:text-indigo-400">
+                                ${nextDateObj.getMonth() + 1}/${nextDateObj.getDate()} (${WEEKDAY_SHORT[nextDateObj.getDay()]})
+                            </div>
+                        </div>
+                        ` : ''}
+                    </div>
+                `;
+            } else {
+                // 今天非倒垃圾日：大字卡直接突出顯示「下一次倒垃圾雙人組」
+                badge.textContent = '☕ 今日免倒垃圾';
+                badge.className = 'px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-slate-200 dark:bg-slate-800 text-slate-600 dark:text-slate-400';
+
+                if (nextDuty) {
+                    const nextDateObj = parseDateStr(nextDuty.dateStr);
+                    container.innerHTML = `
+                        <div class="p-3.5 sm:p-4 rounded-2xl bg-gradient-to-r from-amber-500/10 to-orange-500/10 border border-amber-500/30 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                            <div>
+                                <div class="inline-flex items-center gap-1.5 text-[11px] sm:text-xs font-bold text-amber-600 dark:text-amber-400 mb-1.5">
+                                    <span>⏭️ 下一次倒垃圾雙人組</span>
+                                    <span class="px-2 py-0.5 rounded bg-amber-500/20">${nextDateObj.getMonth() + 1}/${nextDateObj.getDate()} (${WEEKDAY_SHORT[nextDateObj.getDay()]})</span>
+                                </div>
+                                <div class="flex flex-wrap items-center gap-2">
+                                    <span class="px-3 py-1 rounded-xl bg-white/90 dark:bg-slate-800 text-2xl sm:text-3xl font-black text-slate-900 dark:text-white tracking-tight shadow-sm">
+                                        ${escapeHtml(nextDuty.names[0])}
+                                    </span>
+                                    <span class="text-base font-black text-amber-500">&</span>
+                                    <span class="px-3 py-1 rounded-xl bg-white/90 dark:bg-slate-800 text-2xl sm:text-3xl font-black text-slate-900 dark:text-white tracking-tight shadow-sm">
+                                        ${escapeHtml(nextDuty.names[1])}
+                                    </span>
+                                </div>
+                            </div>
+                            <div class="text-[11px] text-slate-500 dark:text-slate-400 sm:text-right">
+                                <div>今天不用倒垃圾 🎉</div>
+                                <div class="mt-0.5 font-bold text-slate-600 dark:text-slate-300">提醒：${nextDateObj.getMonth() + 1}/${nextDateObj.getDate()} ${appState.alarmTime}</div>
+                            </div>
+                        </div>
+                    `;
+                }
+            }
+        }
+
+        // 渲染本週倒垃圾日並排卡片 (只顯示本週要倒垃圾的日子，手機直向橫向皆一屏塞下)
+        function renderThisWeekGrid() {
+            const today = new Date();
+            const todayStr = formatDateStr(today);
+            const monday = getMondayOfWeek(today);
+            const sunday = addDays(monday, 6);
+
+            document.getElementById('current-week-range').textContent =
+                `(${monday.getMonth() + 1}/${monday.getDate()}~${sunday.getMonth() + 1}/${sunday.getDate()})`;
+
+            const grid = document.getElementById('this-week-grid');
+            const weekDuties = [];
+            for (let i = 0; i < 7; i++) {
+                const d = addDays(monday, i);
+                const duty = getDutyForDate(d);
+                if (duty.isDutyDay) {
+                    weekDuties.push({ dateObj: d, duty });
+                }
+            }
+
+            // 依據本週倒垃圾天數動態調整欄數 (預設 3 天為 grid-cols-3)
+            const colCount = Math.min(Math.max(weekDuties.length, 1), 4);
+            grid.className = `grid grid-cols-${colCount} gap-2 sm:gap-3`;
+
+            let html = '';
+            weekDuties.forEach(({ dateObj: d, duty }) => {
+                const isToday = duty.dateStr === todayStr;
+                let cardStyle = duty.isCompleted
+                    ? 'bg-emerald-500/10 border-emerald-500/40 hover:border-emerald-400'
+                    : 'bg-amber-500/10 dark:bg-slate-800/90 border-amber-500/45 hover:border-amber-400';
+
+                if (isToday) {
+                    cardStyle += ' ring-2 ring-indigo-500';
+                }
+
+                html += `
+                    <div onclick="openEditModal('${duty.dateStr}')" class="rounded-2xl p-2.5 sm:p-3.5 border transition cursor-pointer flex flex-col justify-between ${cardStyle}">
+                        <div class="flex items-center justify-between gap-1 mb-1.5">
+                            <span class="text-xs sm:text-sm font-black ${isToday ? 'text-indigo-500 dark:text-indigo-400' : 'text-slate-600 dark:text-slate-300'}">
+                                週${WEEKDAY_SHORT[d.getDay()]} ${d.getMonth() + 1}/${d.getDate()}
+                            </span>
+                            ${isToday
+                                ? '<span class="px-1.5 py-0.5 text-[10px] font-black rounded bg-indigo-600 text-white">今天</span>'
+                                : `<span class="text-[11px] font-bold ${duty.isCompleted ? 'text-emerald-500' : 'text-amber-500'}">${duty.isCompleted ? '✅' : '🗑️'}</span>`
+                            }
+                        </div>
+
+                        <div class="my-auto space-y-0.5 sm:space-y-1">
+                            <div class="text-base sm:text-lg font-black text-slate-900 dark:text-white leading-tight truncate">
+                                ${escapeHtml(duty.names[0])}
+                            </div>
+                            <div class="text-base sm:text-lg font-black text-slate-900 dark:text-white leading-tight truncate">
+                                ${escapeHtml(duty.names[1])}
+                            </div>
+                        </div>
+
+                        <div class="mt-1.5 pt-1 border-t border-slate-200/50 dark:border-slate-700/50 flex items-center justify-between text-[10px] font-bold">
+                            <span class="${duty.isCompleted ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-600 dark:text-amber-400'}">
+                                ${duty.isCompleted ? '已倒完' : '待倒垃圾'}
+                            </span>
+                            ${duty.isOverridden ? '<span class="px-1 rounded bg-purple-500/20 text-purple-400">已調</span>' : ''}
+                        </div>
+                    </div>
+                `;
+            });
+
+            grid.innerHTML = html || '<div class="col-span-full text-center text-xs text-slate-400 py-4">本週無設定倒垃圾日</div>';
+        }
+
+        // 渲染未來 4 週緊湊排班表 (2x2 網格，手機一屏完整呈現)
+        function renderFutureWeeksList() {
+            const container = document.getElementById('future-weeks-container');
+            const baseMonday = getMondayOfWeek(new Date());
+            let html = '';
+
+            for (let w = 1; w <= 4; w++) {
+                const weekMon = addDays(baseMonday, w * 7);
+                const weekSun = addDays(weekMon, 6);
+
+                let weekBadgesHtml = '';
+                for (let d = 0; d < 7; d++) {
+                    const currDate = addDays(weekMon, d);
+                    const duty = getDutyForDate(currDate);
+                    if (duty.isDutyDay) {
+                        weekBadgesHtml += `
+                            <div onclick="openEditModal('${duty.dateStr}')" class="flex items-center justify-between gap-1.5 px-2.5 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800/90 border border-slate-200/80 dark:border-slate-700/80 hover:border-amber-500 cursor-pointer transition">
+                                <span class="text-[11px] font-mono font-bold text-slate-500 dark:text-slate-400 shrink-0">
+                                    ${currDate.getMonth() + 1}/${currDate.getDate()}(${WEEKDAY_SHORT[currDate.getDay()]})
+                                </span>
+                                <span class="text-xs font-black text-amber-600 dark:text-amber-400 truncate">
+                                    ${escapeHtml(duty.names[0])} & ${escapeHtml(duty.names[1])}
+                                </span>
+                            </div>
+                        `;
+                    }
+                }
+
+                html += `
+                    <div class="p-2.5 sm:p-3 rounded-2xl bg-slate-50/70 dark:bg-slate-800/35 border border-slate-200/70 dark:border-slate-800 space-y-1.5">
+                        <div class="flex items-center justify-between">
+                            <span class="text-xs font-black text-slate-700 dark:text-slate-200">下 ${w} 週</span>
+                            <span class="text-[11px] text-slate-400 font-mono">
+                                ${weekMon.getMonth() + 1}/${weekMon.getDate()}~${weekSun.getMonth() + 1}/${weekSun.getDate()}
+                            </span>
+                        </div>
+                        <div class="space-y-1">
+                            ${weekBadgesHtml || '<span class="text-xs text-slate-400">無排班日</span>'}
+                        </div>
+                    </div>
+                `;
+            }
+
+            container.innerHTML = html;
+        }
+
+        /**
+         * 4. 即時時鐘與鬧鐘觸發引擎
+         */
+        function startClockLoop() {
+            function tick() {
+                const now = new Date();
+                const dateStr = formatDateStr(now);
+                const weekday = WEEKDAY_NAMES[now.getDay()];
+
+                document.getElementById('clock-date').textContent =
+                    `${now.getFullYear()} 年 ${now.getMonth() + 1} 月 ${now.getDate()} 日 (${weekday})`;
+
+                const hh = String(now.getHours()).padStart(2, '0');
+                const mm = String(now.getMinutes()).padStart(2, '0');
+                const ss = String(now.getSeconds()).padStart(2, '0');
+                const currentHHMM = `${hh}:${mm}`;
+
+                document.getElementById('clock-time').textContent = `${hh}:${mm}:${ss}`;
+
+                // 更新倒數計時
+                updateAlarmCountdown(now);
+
+                // 檢查是否到達提醒時間
+                if (currentHHMM === appState.alarmTime && ss === '00') {
+                    const triggerKey = `${dateStr}_${currentHHMM}`;
+                    if (lastTriggeredMinute !== triggerKey) {
+                        lastTriggeredMinute = triggerKey;
+                        const duty = getDutyForDate(now);
+                        if (duty.isDutyDay && !duty.isCompleted) {
+                            triggerAlarm(false);
+                        }
+                    }
+                }
+
+                // 跨午夜自動刷新畫面
+                if (hh === '00' && mm === '00' && ss === '01') {
+                    renderAll();
+                }
+            }
+
+            tick();
+            setInterval(tick, 1000);
+        }
+
+        function updateAlarmCountdown(now) {
+            const countdownEl = document.getElementById('alarm-countdown');
+            const todayDuty = getDutyForDate(now);
+            const [targetH, targetM] = appState.alarmTime.split(':').map(Number);
+
+            if (todayDuty.isDutyDay && !todayDuty.isCompleted) {
+                const targetTime = new Date(now.getFullYear(), now.getMonth(), now.getDate(), targetH, targetM, 0);
+                const diffMs = targetTime - now;
+
+                if (diffMs > 0) {
+                    const diffMins = Math.floor(diffMs / 60000);
+                    const h = Math.floor(diffMins / 60);
+                    const m = diffMins % 60;
+                    countdownEl.textContent = h > 0 ? `距離今晚提醒還有 ${h} 小時 ${m} 分` : `距離今晚提醒還有 ${m} 分鐘`;
+                    countdownEl.className = 'text-xs font-bold text-emerald-600 dark:text-emerald-400';
+                    return;
+                }
+            }
+
+            // 計算距離「下一次倒垃圾提醒」還有多久
+            const nextDuty = getNextDutyDate(now, false);
+            if (nextDuty) {
+                const nextDate = parseDateStr(nextDuty.dateStr);
+                const nextTarget = new Date(nextDate.getFullYear(), nextDate.getMonth(), nextDate.getDate(), targetH, targetM, 0);
+                const diffHours = Math.floor((nextTarget - now) / 3600000);
+                const days = Math.floor(diffHours / 24);
+                const hrs = diffHours % 24;
+                countdownEl.textContent = days > 0
+                    ? `下次提醒：${days} 天 ${hrs} 小時後 (${nextDuty.personName})`
+                    : `下次提醒：${hrs} 小時後 (${nextDuty.personName})`;
+                countdownEl.className = 'text-xs font-medium text-slate-400';
+            } else {
+                countdownEl.textContent = '無排定提醒日';
+            }
+        }
+
+        function updateAlarmTime(newTime) {
+            if (!newTime) return;
+            appState.alarmTime = newTime;
+            saveState();
+            lastTriggeredMinute = '';
+            updateAlarmCountdown(new Date());
+            renderHeroCard();
+            showToast(`⏰ 已將倒垃圾提醒時間改為 ${newTime}`);
+        }
+
+        /**
+         * 5. Web Audio API 音效與全螢幕提醒控制
+         */
+        let audioCtx = null;
+
+        function initAudioContext() {
+            if (!audioCtx) {
+                const AudioContext = window.AudioContext || window.webkitAudioContext;
+                audioCtx = new AudioContext();
+            }
+            if (audioCtx.state === 'suspended') {
+                audioCtx.resume();
+            }
+        }
+
+        function playChimeOnce() {
+            try {
+                initAudioContext();
+                const now = audioCtx.currentTime;
+                const notes = [587.33, 739.99, 880.00, 1174.66]; // D5, F#5, A5, D6 清脆和弦
+
+                notes.forEach((freq, idx) => {
+                    const osc = audioCtx.createOscillator();
+                    const gain = audioCtx.createGain();
+                    osc.type = 'triangle';
+                    osc.frequency.setValueAtTime(freq, now + idx * 0.13);
+
+                    gain.gain.setValueAtTime(0.001, now + idx * 0.13);
+                    gain.gain.exponentialRampToValueAtTime(0.32, now + idx * 0.13 + 0.04);
+                    gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.13 + 0.55);
+
+                    osc.connect(gain);
+                    gain.connect(audioCtx.destination);
+                    osc.start(now + idx * 0.13);
+                    osc.stop(now + idx * 0.13 + 0.6);
+                });
+            } catch (e) {
+                console.warn('音效播放受阻，請先點擊畫面互動', e);
+            }
+        }
+
+        let activeAlarmDateStr = null;
+
+        function triggerAlarm(isTest = false) {
+            const now = new Date();
+            let duty = getDutyForDate(now);
+
+            // 若今天無任務或已完成，測試時抓「下一次倒垃圾」的人員預覽
+            if (isTest && (!duty.isDutyDay || duty.isCompleted)) {
+                duty = getNextDutyDate(now, false) || duty;
+            }
+
+            activeAlarmDateStr = duty.dateStr;
+
+            const overlay = document.getElementById('alarm-overlay');
+            document.getElementById('alarm-overlay-time').textContent = isTest ? `${appState.alarmTime} (測試預覽)` : appState.alarmTime;
+            document.getElementById('alarm-overlay-subtitle').textContent = isTest
+                ? '這是提醒測試畫面，實際到達時間時會自動彈出並持續響鈴'
+                : '請今日值日生立即將宿舍垃圾拿去倒！';
+
+            document.getElementById('alarm-overlay-person').innerHTML = `
+                <div class="text-sm font-bold text-amber-300 mb-2">🗑️ 今日倒垃圾雙人組</div>
+                <div class="flex flex-wrap items-center justify-center gap-3">
+                    <span class="text-3xl sm:text-4xl font-black text-white tracking-wide">${escapeHtml(duty.names[0])}</span>
+                    <span class="text-2xl font-black text-amber-400">&</span>
+                    <span class="text-3xl sm:text-4xl font-black text-white tracking-wide">${escapeHtml(duty.names[1])}</span>
+                </div>
+            `;
+
+            overlay.classList.remove('hidden');
+            overlay.classList.add('flex');
+
+            playChimeOnce();
+            if (alarmAudioInterval) clearInterval(alarmAudioInterval);
+            alarmAudioInterval = setInterval(playChimeOnce, 2200);
+
+            sendBrowserNotification(duty, isTest);
+        }
+
+        function completeAndDismissAlarm() {
+            if (activeAlarmDateStr) {
+                if (!appState.overrides[activeAlarmDateStr]) {
+                    appState.overrides[activeAlarmDateStr] = {};
+                }
+                appState.overrides[activeAlarmDateStr].completed = true;
+                saveState();
+                renderAll();
+                showToast('🎉 已完成倒垃圾打卡！');
+            }
+            dismissAlarmOnly();
+        }
+
+        function dismissAlarmOnly() {
+            const overlay = document.getElementById('alarm-overlay');
+            overlay.classList.add('hidden');
+            overlay.classList.remove('flex');
+            if (alarmAudioInterval) {
+                clearInterval(alarmAudioInterval);
+                alarmAudioInterval = null;
+            }
+        }
+
+        function sendBrowserNotification(duty, isTest) {
+            if (!('Notification' in window)) return;
+            if (Notification.permission === 'granted') {
+                new Notification(isTest ? '🔔 [測試] 宿舍倒垃圾提醒' : '🚨 宿舍倒垃圾時間到了！', {
+                    body: `🗑️ 今日倒垃圾值日生：${duty.personName}`,
+                    requireInteraction: true
+                });
+            }
+        }
+
+        /**
+         * 6. 手機 Chrome 全螢幕按鈕 & 掛機防休眠模式 (Fullscreen API + Wake Lock + 音效解鎖)
+         */
+        async function toggleFullScreen() {
+            const docEl = document.documentElement;
+            const isCurrentlyFS = document.fullscreenElement || document.webkitFullscreenElement;
+
+            if (!isCurrentlyFS) {
+                try {
+                    if (docEl.requestFullscreen) {
+                        await docEl.requestFullscreen();
+                    } else if (docEl.webkitRequestFullscreen) {
+                        await docEl.webkitRequestFullscreen();
+                    }
+                    // 進入全螢幕時順便解鎖音效並開啟螢幕常亮掛機模式
+                    if (!isKioskActive) {
+                        await toggleKioskMode();
+                    }
+                } catch (err) {
+                    console.warn('全螢幕請求失敗:', err);
+                    showToast('⚠️ 若無法全螢幕，請點 Chrome 右上角「⋮」→「加到主畫面」即可全螢幕');
+                }
+            } else {
+                try {
+                    if (document.exitFullscreen) {
+                        await document.exitFullscreen();
+                    } else if (document.webkitExitFullscreen) {
+                        await document.webkitExitFullscreen();
+                    }
+                } catch (err) {}
+            }
+        }
+
+        function updateFullscreenButtonUI() {
+            const isFS = Boolean(document.fullscreenElement || document.webkitFullscreenElement);
+            const enterIcon = document.getElementById('icon-fs-enter');
+            const exitIcon = document.getElementById('icon-fs-exit');
+            const fsText = document.getElementById('fs-text');
+
+            if (isFS) {
+                enterIcon.classList.add('hidden');
+                exitIcon.classList.remove('hidden');
+                fsText.textContent = '退出';
+            } else {
+                enterIcon.classList.remove('hidden');
+                exitIcon.classList.add('hidden');
+                fsText.textContent = '全螢幕';
+            }
+        }
+
+        document.addEventListener('fullscreenchange', updateFullscreenButtonUI);
+        document.addEventListener('webkitfullscreenchange', updateFullscreenButtonUI);
+
+        async function toggleKioskMode() {
+            const btnText = document.getElementById('kiosk-text');
+            const dot = document.getElementById('kiosk-dot');
+            const badge = document.getElementById('kiosk-badge');
+
+            if (!isKioskActive) {
+                initAudioContext();
+                playChimeOnce();
+
+                if ('Notification' in window && Notification.permission === 'default') {
+                    await Notification.requestPermission();
+                }
+
+                if ('wakeLock' in navigator) {
+                    try {
+                        wakeLock = await navigator.wakeLock.request('screen');
+                    } catch (err) {
+                        console.warn('無法啟用螢幕防休眠:', err);
+                    }
+                }
+
+                isKioskActive = true;
+                btnText.textContent = '掛機中';
+                dot.className = 'w-2 h-2 rounded-full bg-emerald-400 animate-ping';
+                badge.classList.remove('hidden');
+                showToast('✅ 已開啟掛機模式：音效已解鎖且螢幕保持常亮');
+            } else {
+                if (wakeLock) {
+                    await wakeLock.release();
+                    wakeLock = null;
+                }
+                isKioskActive = false;
+                btnText.textContent = '掛機';
+                dot.className = 'w-2 h-2 rounded-full bg-slate-400';
+                badge.classList.add('hidden');
+                showToast('已關閉掛機防休眠模式');
+            }
+        }
+
+        document.addEventListener('visibilitychange', async () => {
+            if (isKioskActive && document.visibilityState === 'visible' && 'wakeLock' in navigator) {
+                try {
+                    wakeLock = await navigator.wakeLock.request('screen');
+                } catch (e) {}
+            }
+        });
+
+        /**
+         * 7. 動態換班 / 打卡 Modal 操作
+         */
+        function toggleQuickComplete(dateStr) {
+            if (!appState.overrides[dateStr]) {
+                appState.overrides[dateStr] = {};
+            }
+            const nextState = !appState.overrides[dateStr].completed;
+            appState.overrides[dateStr].completed = nextState;
+            saveState();
+            renderAll();
+            showToast(nextState ? '✅ 已標記為完成倒垃圾' : '↩️ 已取消完成標記');
+        }
+
+        function openEditModal(dateStr) {
+            if (!dateStr) return;
+            const dateObj = parseDateStr(dateStr);
+            const duty = getDutyForDate(dateObj);
+            if (!duty.isDutyDay) return;
+
+            editingDateStr = dateStr;
+            document.getElementById('edit-modal-date-label').textContent =
+                `${dateStr} (${WEEKDAY_NAMES[dateObj.getDay()]})`;
+
+            const select1 = document.getElementById('edit-select-person-1');
+            const select2 = document.getElementById('edit-select-person-2');
+
+            select1.innerHTML = appState.members.map((name, idx) =>
+                `<option value="${idx}" ${idx === duty.memberIndices[0] ? 'selected' : ''}>${escapeHtml(name)}</option>`
+            ).join('');
+
+            select2.innerHTML = appState.members.map((name, idx) =>
+                `<option value="${idx}" ${idx === duty.memberIndices[1] ? 'selected' : ''}>${escapeHtml(name)}</option>`
+            ).join('');
+
+            document.getElementById('edit-check-completed').checked = duty.isCompleted;
+
+            const modal = document.getElementById('edit-modal');
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+        }
+
+        // 防止臨時換人時兩位選到同一個人
+        function syncPairSelects(changedNum) {
+            const s1 = document.getElementById('edit-select-person-1');
+            const s2 = document.getElementById('edit-select-person-2');
+            if (s1.value === s2.value) {
+                const nextIdx = (Number(s1.value) + 1) % 5;
+                if (changedNum === 1) {
+                    s2.value = String(nextIdx);
+                } else {
+                    s1.value = String(nextIdx);
+                }
+            }
+        }
+
+        function closeEditModal() {
+            const modal = document.getElementById('edit-modal');
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+            editingDateStr = null;
+        }
+
+        function saveDateOverride() {
+            if (!editingDateStr) return;
+            const idx1 = Number(document.getElementById('edit-select-person-1').value);
+            const idx2 = Number(document.getElementById('edit-select-person-2').value);
+            const isCompleted = document.getElementById('edit-check-completed').checked;
+
+            appState.overrides[editingDateStr] = {
+                memberIndices: [idx1, idx2],
+                completed: isCompleted
+            };
+
+            saveState();
+            renderAll();
+            closeEditModal();
+            showToast('✅ 已更新該日雙人值日生設定');
+        }
+
+        function resetDateOverride() {
+            if (!editingDateStr) return;
+            delete appState.overrides[editingDateStr];
+            saveState();
+            renderAll();
+            closeEditModal();
+            showToast('🔄 已恢復為系統自動排班');
+        }
+
+        /**
+         * 8. 系統設定 Modal 與匯出/匯入同步
+         */
+        let tempSelectedDays = [];
+
+        function openSettingsModal() {
+            const container = document.getElementById('member-inputs-container');
+            container.innerHTML = appState.members.map((name, idx) => `
+                <div class="flex items-center gap-2">
+                    <span class="w-6 h-6 rounded-lg bg-amber-500/15 text-amber-500 text-xs font-black flex items-center justify-center shrink-0">${idx + 1}</span>
+                    <input type="text" id="member-name-${idx}" value="${escapeHtml(name)}" maxlength="12"
+                        class="w-full px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-sm font-bold focus:outline-none focus:ring-2 focus:ring-amber-500">
+                </div>
+            `).join('');
+
+            // 渲染每週倒垃圾日勾選按鈕 (週一~週日)
+            tempSelectedDays = [...appState.dutyDays];
+            renderDutyDaysSelector();
+            // 基準日與基準成員下拉選單 (顯示雙人搭檔組合)
+            document.getElementById('setting-anchor-date').value = appState.anchorDate;
+            const anchorMemberSel = document.getElementById('setting-anchor-member');
+            anchorMemberSel.innerHTML = appState.members.map((name, idx) => {
+                const partnerName = appState.members[(idx + 1) % 5];
+                return `<option value="${idx}" ${idx === appState.anchorMemberIdx ? 'selected' : ''}>${escapeHtml(name)} & ${escapeHtml(partnerName)}</option>`;
+            }).join('');
+
+            document.getElementById('import-box').classList.add('hidden');
+
+            const modal = document.getElementById('settings-modal');
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+        }
+
+        function renderDutyDaysSelector() {
+            const order = [1, 2, 3, 4, 5, 6, 0]; // 週一到週日
+            const container = document.getElementById('duty-days-selector');
+            container.innerHTML = order.map(dayNum => {
+                const active = tempSelectedDays.includes(dayNum);
+                return `
+                    <button type="button" onclick="toggleTempDutyDay(${dayNum})"
+                        class="py-2 rounded-xl text-xs font-black border transition ${active
+                            ? 'bg-amber-500 text-slate-950 border-amber-500 shadow-sm'
+                            : 'bg-slate-100 dark:bg-slate-800 text-slate-500 border-slate-200 dark:border-slate-700'}">
+                        週${WEEKDAY_SHORT[dayNum]}
+                    </button>
+                `;
+            }).join('');
+        }
+
+        function toggleTempDutyDay(dayNum) {
+            if (tempSelectedDays.includes(dayNum)) {
+                if (tempSelectedDays.length <= 1) {
+                    showToast('至少需保留一天倒垃圾日');
+                    return;
+                }
+                tempSelectedDays = tempSelectedDays.filter(d => d !== dayNum);
+            } else {
+                tempSelectedDays.push(dayNum);
+            }
+            renderDutyDaysSelector();
+        }
+
+        function closeSettingsModal() {
+            const modal = document.getElementById('settings-modal');
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+        }
+
+        function saveSettings() {
+            const newMembers = [];
+            for (let i = 0; i < 5; i++) {
+                const val = document.getElementById(`member-name-${i}`).value.trim();
+                newMembers.push(val || `室友 ${i + 1}`);
+            }
+            const newAnchorDate = document.getElementById('setting-anchor-date').value;
+            const newAnchorMemberIdx = Number(document.getElementById('setting-anchor-member').value);
+
+            appState.members = newMembers;
+            appState.dutyDays = [...tempSelectedDays];
+            if (newAnchorDate) appState.anchorDate = newAnchorDate;
+            appState.anchorMemberIdx = newAnchorMemberIdx;
+
+            saveState();
+            renderAll();
+            closeSettingsModal();
+            showToast('✅ 宿舍設定已儲存');
+        }
+
+        function exportConfig() {
+            const code = JSON.stringify({
+                members: appState.members,
+                dutyDays: appState.dutyDays,
+                anchorDate: appState.anchorDate,
+                anchorMemberIdx: appState.anchorMemberIdx,
+                alarmTime: appState.alarmTime,
+                overrides: appState.overrides
+            });
+
+            const textarea = document.createElement('textarea');
+            textarea.value = code;
+            document.body.appendChild(textarea);
+            textarea.select();
+            try {
+                document.execCommand('copy');
+                showToast('📋 設定代碼已複製！可傳送給室友匯入');
+            } catch (err) {
+                showToast('複製失敗，請手動複製');
+            }
+            document.body.removeChild(textarea);
+        }
+
+        function toggleImportBox() {
+            document.getElementById('import-box').classList.toggle('hidden');
+        }
+
+        function importConfig() {
+            const raw = document.getElementById('import-textarea').value.trim();
+            if (!raw) return;
+            try {
+                const parsed = JSON.parse(raw);
+                if (!Array.isArray(parsed.members) || parsed.members.length !== 5) {
+                    throw new Error('格式錯誤');
+                }
+                appState.members = parsed.members;
+                if (Array.isArray(parsed.dutyDays)) appState.dutyDays = parsed.dutyDays;
+                if (parsed.anchorDate) appState.anchorDate = parsed.anchorDate;
+                if (typeof parsed.anchorMemberIdx === 'number') appState.anchorMemberIdx = parsed.anchorMemberIdx;
+                if (parsed.alarmTime) appState.alarmTime = parsed.alarmTime;
+                if (parsed.overrides) appState.overrides = parsed.overrides;
+
+                saveState();
+                renderAll();
+                closeSettingsModal();
+                showToast('🎉 設定匯入成功！班表已同步');
+            } catch (e) {
+                showToast('❌ 設定代碼格式不正確，請確認完整貼上');
+            }
+        }
+
+        function resetAllSettings() {
+            appState = JSON.parse(JSON.stringify(DEFAULT_STATE));
+            saveState();
+            renderAll();
+            closeSettingsModal();
+            showToast('已重置為五位室友預設名單與本週排班');
+        }
+
+        /**
+         * 9. 主題切換與工具函式
+         */
+        function applyTheme() {
+            if (appState.theme === 'dark') {
+                document.documentElement.classList.add('dark');
+            } else {
+                document.documentElement.classList.remove('dark');
+            }
+        }
+
+        function toggleTheme() {
+            appState.theme = appState.theme === 'dark' ? 'light' : 'dark';
+            saveState();
+            applyTheme();
+        }
+
+        let toastTimer = null;
+        function showToast(msg) {
+            const el = document.getElementById('toast');
+            el.textContent = msg;
+            el.classList.remove('opacity-0', 'translate-y-4');
+            if (toastTimer) clearTimeout(toastTimer);
+            toastTimer = setTimeout(() => {
+                el.classList.add('opacity-0', 'translate-y-4');
+            }, 2800);
+        }
+
+        function escapeHtml(str) {
+            return String(str)
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;');
+        }
+
+        // 初始化啟動
+        window.onload = function () {
+            applyTheme();
+            renderAll();
+            startClockLoop();
+        };
+    </script>
+</body>
+</html>
